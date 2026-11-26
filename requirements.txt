@@ -1,0 +1,5 @@
+sentence-transformers>=2.2
+fastapi
+uvicorn
+mcp>=2.0
+openai
