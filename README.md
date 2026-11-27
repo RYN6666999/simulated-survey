@@ -1,4 +1,4 @@
-# synthetic-panel
+# 模擬市調（synthetic-panel）
 
 100 個 AI 虛擬消費者，在花錢前篩文案鉤子。輸出「候選之間的相對排名」，不預測絕對成績。
 
