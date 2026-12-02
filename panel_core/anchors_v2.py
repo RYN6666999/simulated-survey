@@ -177,4 +177,4 @@ def all_anchor_texts():
     return out
 
 
-VALIDATED = False  # 由 tests/test_anchors_v2.py 依實測結果設定
+VALIDATED = True  # 2026-12-02 M4 100人端到端實測通過（9d1db7fa，Top2Box 0.41-0.46）

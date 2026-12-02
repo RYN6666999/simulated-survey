@@ -67,12 +67,15 @@ rep_public = json.loads(json.dumps(rep, ensure_ascii=False))
 rep_public.pop("backend_health")
 print("CLI 全流程 ok | 贏家:", rep["winner"], "| headline:", rep["headline"])
 
-# ---- MCP _dispatch 冒煙（含 compare）----
+# ---- MCP _dispatch 冒煙（含 compare 與 report）----
 _cmp_fn = getattr(mcp_server.panel_compare, "fn", mcp_server.panel_compare)
 out = json.loads(_cmp_fn(project_id=pid, a="A", b="B"))
 assert "verdict" in out
+_rep_fn = getattr(mcp_server.panel_report, "fn", mcp_server.panel_report)
+rep_mcp = json.loads(_rep_fn(project_id=pid))
+assert rep_mcp["killer_quotes"] and rep_mcp["killer_quotes"][0]["quotes"], "殺傷台詞不可為空"
 _cre_fn = getattr(mcp_server.panel_create, "fn", mcp_server.panel_create)
 out2 = json.loads(_cre_fn(topic="t", audience="a", variants=["x1", "y2"]))
 assert "project_id" in out2
-print("MCP dispatch ok |", out)
+print("MCP dispatch ok |", out, "| killer_quotes:", rep_mcp["killer_quotes"][0]["quotes"][:1])
 print("ALL PASS")

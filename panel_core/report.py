@@ -27,7 +27,9 @@ def render(result: dict) -> dict:
     lines.append(f"（{human_votes(winner['top2box'])}）")
     if second:
         gap = round(winner["top2box"] - second["top2box"], 4)
-        if gap < 0.05:
+        m_ci = result.get("margin_ci")
+        too_close = (not m_ci["significant"] or gap < 0.02) if m_ci else (gap < 0.05)
+        if too_close:
             lines.append("兩條差距很小，先別選，跑改版再測一次。")
         else:
             lines.append("差距夠大，不用再猜了。")

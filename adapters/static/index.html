@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>模擬市調 — 100 位虛擬消費者先幫你篩文案</title>
+  <style>
+    :root {
+      --bg: #f6f5f1;
+      --card: #ffffff;
+      --ink: #1d1d1f;
+      --muted: #6b6b70;
+      --accent: #1f6feb;
+      --accent-hover: #1558c0;
+      --border: #e5e3dc;
+      --win-bg: #eef6ff;
+      --warn-bg: #fff8eb;
+      --danger-bg: #fff1f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+    }
+    .wrap {
+      max-width: 760px;
+      margin: 36px auto;
+      padding: 0 20px 60px;
+    }
+    h1 { font-size: 1.7rem; margin: 0 0 6px; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); margin: 0 0 24px; font-size: 0.95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+    }
+    label { display: block; font-weight: 600; font-size: 0.9rem; margin: 14px 0 6px; }
+    label:first-child { margin-top: 0; }
+    input[type="text"], textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      background: #fcfcfa;
+    }
+    textarea { min-height: 68px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
+    button {
+      margin-top: 18px;
+      width: 100%;
+      padding: 13px 18px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { background: #9dbcf0; cursor: wait; }
+    .btn-secondary {
+      background: #fff;
+      color: var(--ink);
+      border: 1px solid var(--border);
+      margin-top: 10px;
+    }
+    .btn-secondary:hover { background: #f2f1ec; }
+    details { margin-bottom: 16px; }
+    summary { cursor: pointer; font-weight: 600; color: var(--muted); font-size: 0.9rem; }
+    .status { margin-top: 12px; font-size: 0.9rem; color: var(--muted); text-align: center; }
+    .winner-box {
+      background: var(--win-bg);
+      border: 1px solid #c6defd;
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .winner-box h2 { margin: 0 0 8px; font-size: 1.3rem; }
+    .quote-group {
+      background: var(--danger-bg);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 12px;
+    }
+    .quote-group h3 { margin: 0 0 8px; font-size: 1rem; }
+    .quote-group ul { margin: 0; padding-left: 18px; }
+    .quote-group li { margin-bottom: 6px; font-size: 0.93rem; }
+    .blurred-rx {
+      background: var(--warn-bg);
+      border: 1px dashed #e2b96f;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 14px;
+      font-size: 0.92rem;
+    }
+    .blur-text { filter: blur(4px); user-select: none; margin-top: 6px; color: #555; }
+    .followup-item {
+      border-left: 3px solid var(--accent);
+      padding: 8px 12px;
+      margin-top: 10px;
+      background: #fafafa;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.92rem;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>模擬市調</h1>
+    <p class="sub">花錢投廣告前，先讓 100 位虛擬目標受眾幫你篩出贏家，並聽聽落敗的那幾條怎麼死的。</p>
+
+    <details class="card">
+      <summary>先抓一篇 Threads / YouTube 真實路人留言當靈感（選填）</summary>
+      <label for="socialUrl">公開貼文或影片網址</label>
+      <input id="socialUrl" type="text" placeholder="https://www.threads.com/@.../post/... 或 YouTube 連結" />
+      <button type="button" class="btn-secondary" id="fetchBtn">抓真實路人反應</button>
+      <div id="fetchResult" class="muted" style="margin-top:10px;"></div>
+    </details>
+
+    <div class="card">
+      <div class="row">
+        <div>
+          <label for="topic">產品或主題</label>
+          <input id="topic" type="text" value="一堂教你怎麼養成自己專屬 AI 助理（MUSE Bot）的實戰課" />
+        </div>
+        <div>
+          <label for="audience">目標受眾</label>
+          <input id="audience" type="text" value="25-35歲台北上班族" />
+        </div>
+      </div>
+
+      <label for="context">品牌／產品背景小卡（選填，避免受眾誤認成陌生詐騙）</label>
+      <input id="context" type="text" placeholder="例如：台灣工程師實戰課，附 30 秒操作畫面與範本庫，7 天內可退費" />
+
+      <label for="varA">文案 A</label>
+      <textarea id="varA" placeholder="輸入第一條想測的文案鉤子..."></textarea>
+
+      <label for="varB">文案 B</label>
+      <textarea id="varB" placeholder="輸入第二條想測的文案鉤子..."></textarea>
+
+      <label for="varC">文案 C（選填）</label>
+      <textarea id="varC" placeholder="可留空，或輸入第三條對照文案..."></textarea>
+
+      <button id="runBtn" type="button">開始 100 人模擬市調</button>
+      <div id="status" class="status"></div>
+    </div>
+
+    <div id="reportCard" class="card" style="display:none;">
+      <div class="winner-box">
+        <h2 id="headlineMain"></h2>
+        <div id="headlineSub"></div>
+      </div>
+
+      <div id="killerBox"></div>
+
+      <div class="blurred-rx">
+        <strong>AI 改稿建議（假設，未經面板驗證）</strong>
+        <div class="blur-text">建議將開頭改成具體交付物並附上 30 秒實機操作證明，再重測一次才准亮綠燈。</div>
+      </div>
+
+      <button type="button" class="btn-secondary" id="followupBtn" style="display:none;">追問 5 位負評代表：怎麼改你才願意點？</button>
+      <div id="followupBox"></div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentPid = null;
+    let loserVid = null;
+
+    $("fetchBtn").onclick = async () => {
+      const url = $("socialUrl").value.trim();
+      if (!url) return;
+      $("fetchBtn").disabled = true;
+      $("fetchResult").textContent = "擷取中...";
+      try {
+        const res = await fetch("/api/fetch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, limit: 8 }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "擷取失敗");
+        $("fetchResult").innerHTML = data.items
+          .map((it) => `<div>• <b>${it.author}</b>（${it.likes} 讚）：${it.text.slice(0, 90)}</div>`)
+          .join("");
+      } catch (e) {
+        $("fetchResult").textContent = "失敗：" + e.message;
+      } finally {
+        $("fetchBtn").disabled = false;
+      }
+    };
+
+    $("runBtn").onclick = async () => {
+      const variants = [$("varA").value.trim(), $("varB").value.trim(), $("varC").value.trim()].filter(Boolean);
+      if (variants.length < 2) {
+        $("status").textContent = "請至少輸入 2 條文案再比較。";
+        return;
+      }
+      $("runBtn").disabled = true;
+      $("reportCard").style.display = "none";
+      $("followupBox").innerHTML = "";
+      $("status").textContent = "正在建立 100 位虛擬受眾...";
+      try {
+        const cRes = await fetch("/api/panel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            topic: $("topic").value.trim(),
+            audience: $("audience").value.trim(),
+            context: $("context").value.trim(),
+            variants,
+          }),
+        });
+        const cData = await cRes.json();
+        if (!cRes.ok) throw new Error(cData.detail || "建立失敗");
+        currentPid = cData.project_id;
+
+        $("status").textContent = "100 位受眾正在看文案並寫下第一直覺反應（約需數分鐘）...";
+        const rRes = await fetch(`/api/panel/${currentPid}/run`, { method: "POST" });
+        const rep = await rRes.json();
+        if (!rRes.ok) throw new Error(rep.detail || "執行失敗");
+
+        $("headlineMain").textContent = rep.headline[0] || "";
+        $("headlineSub").textContent = rep.headline.slice(1).join(" ");
+        const kqs = rep.killer_quotes || [];
+        loserVid = kqs.length ? kqs[kqs.length - 1].variant_id : null;
+        $("killerBox").innerHTML = kqs.map((g) => `
+          <div class="quote-group">
+            <h3>${g.verdict}</h3>
+            <ul>${(g.quotes || []).map((q) => `<li>「${q}」</li>`).join("")}</ul>
+          </div>
+        `).join("");
+
+        $("followupBtn").style.display = loserVid ? "block" : "none";
+        $("reportCard").style.display = "block";
+        $("status").textContent = "完成！";
+      } catch (e) {
+        $("status").textContent = "發生錯誤：" + e.message;
+      } finally {
+        $("runBtn").disabled = false;
+      }
+    };
+
+    $("followupBtn").onclick = async () => {
+      if (!currentPid || !loserVid) return;
+      $("followupBtn").disabled = true;
+      $("followupBox").innerHTML = '<div class="muted" style="margin-top:10px;">正在追問 5 位負評代表...</div>';
+      try {
+        const res = await fetch(`/api/panel/${currentPid}/followup?variant_id=${encodeURIComponent(loserVid)}&limit=5`, {
+          method: "POST",
+        });
+        const items = await res.json();
+        if (!res.ok) throw new Error(items.detail || "追問失敗");
+        $("followupBox").innerHTML = items.map((it) => `
+          <div class="followup-item">
+            <div class="muted">原本說：「${it.original_quote}」</div>
+            <div><b>改法建議：</b>${it.suggestion}</div>
+          </div>
+        `).join("");
+      } catch (e) {
+        $("followupBox").textContent = "追問失敗：" + e.message;
+      } finally {
+        $("followupBtn").disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>

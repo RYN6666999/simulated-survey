@@ -19,9 +19,9 @@ mcp = MCPServer("panel-core")
 
 
 @mcp.tool()
-def panel_create(topic: str, audience: str, variants: list[str]) -> str:
-    """建立面板：2–3 條文案＋受眾，回 project_id。"""
-    project = P.create(topic, audience, variants)
+def panel_create(topic: str, audience: str, variants: list[str], context: str = "") -> str:
+    """建立面板：2–3 條文案＋受眾（可選背景小卡 context），回 project_id。"""
+    project = P.create(topic, audience, variants, context=context)
     pid = store.new_id()
     store.save(pid, project)
     return json.dumps({"project_id": pid, "variant_ids": list(project["variants"])}, ensure_ascii=False)

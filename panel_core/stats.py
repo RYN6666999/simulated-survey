@@ -43,3 +43,27 @@ def bootstrap_top2box_ci(pmfs, draws: int = 500, seed: int = 7):
     vals.sort()
     return {"low": round(vals[int(0.025 * draws)], 4),
             "high": round(vals[int(0.975 * draws)], 4)}
+
+
+def paired_top2box_diff_ci(pmfs_a, pmfs_b, draws: int = 500, seed: int = 7):
+    """成對自助法：檢定同一批受訪者對 A 與 B 的 Top2Box 差值是否顯著異於 0。"""
+    import random as _r
+
+    n = min(len(pmfs_a), len(pmfs_b))
+    if n < 5:
+        return None
+    diffs = [(pmfs_a[i][3] + pmfs_a[i][4]) - (pmfs_b[i][3] + pmfs_b[i][4]) for i in range(n)]
+    rng = _r.Random(seed)
+    vals = []
+    for _ in range(draws):
+        vals.append(sum(diffs[rng.randrange(n)] for _ in range(n)) / n)
+    vals.sort()
+    low = round(vals[int(0.025 * draws)], 4)
+    high = round(vals[int(0.975 * draws)], 4)
+    mean_diff = round(sum(diffs) / n, 4)
+    return {
+        "diff": mean_diff,
+        "low": low,
+        "high": high,
+        "significant": (low > 0) or (high < 0),
+    }

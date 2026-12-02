@@ -5,11 +5,11 @@ create / build_prompts(panel_run mode="prompts") / ingest / score / report / com
 """
 
 from . import elicit, report as report_mod, ssr, stats
-from .anchors import all_anchor_texts
+from .anchors_v2 import VALIDATED, all_anchor_texts
 from .personas import build_panel
 
 
-def create(topic: str, audience: str, variants: list, panel_size: int = 100):
+def create(topic: str, audience: str, variants: list, panel_size: int = 100, context: str = ""):
     """variants: 2–3 條鉤子文案，id 取 'A','B','C'…"""
     if not (1 < len(variants) <= 3):
         raise ValueError("帶 2–3 條文案來；只有 1 條請先寫出對照版")
@@ -17,6 +17,7 @@ def create(topic: str, audience: str, variants: list, panel_size: int = 100):
     return {
         "topic": topic,
         "audience": audience,
+        "context": context,
         "variants": {letters[i]: v for i, v in enumerate(variants)},
         "panel": build_panel(topic, audience, panel_size),
         "utterances": {},  # variant_id -> [str] 對齊 panel 順序
@@ -26,15 +27,39 @@ def create(topic: str, audience: str, variants: list, panel_size: int = 100):
 
 def build_prompts(project: dict):
     """mode="prompts"：產出所有 prompt，由 adapter 去 LLM 執行。預設不燒 token。"""
+    ctx = project.get("context", "")
     out = []
     for vid, copy_text in project["variants"].items():
         for persona in project["panel"]:
             out.append({
                 "variant_id": vid,
                 "pid": persona["pid"],
-                "prompt": elicit.build_prompt(persona, copy_text),
+                "prompt": elicit.build_prompt(persona, copy_text, context=ctx),
             })
     return out
+
+
+def build_followup_prompts(project: dict, result: dict, variant_id: str, limit: int = 5):
+    """針對指定文案挑出最負向的 limit 位受訪者，產生追問 Prompt（純邏輯不碰網路）。"""
+    by_id = {e["variant_id"]: e for e in result["per_variant"]}
+    if variant_id not in by_id:
+        raise KeyError(f"variant_id {variant_id} 不存在")
+    quotes = by_id[variant_id].get("quotes", [])
+    neg = [q for q in quotes if q.get("is_negative")]
+    picks = (neg or quotes)[:limit]
+    copy_text = project["variants"][variant_id]
+    ctx = project.get("context", "")
+    panel_by_pid = {p["pid"]: p for p in project["panel"]}
+    return [
+        {
+            "variant_id": variant_id,
+            "pid": q["pid"],
+            "original_quote": q["text"],
+            "prompt": elicit.build_followup_prompt(panel_by_pid[q["pid"]], copy_text, q["text"], context=ctx),
+        }
+        for q in picks
+        if q["pid"] in panel_by_pid
+    ]
 
 
 def ingest(project: dict, variant_id: str, utterances: list):
@@ -58,16 +83,41 @@ def score(project: dict, embed_fn) -> dict:
         project["pmfs"][vid] = pmfs
         summary = ssr.summarize(pmfs)
         ci = stats.bootstrap_top2box_ci(pmfs)
-        per_variant.append({"variant_id": vid, **summary, "top2box_ci": ci})
+        quotes = sorted(
+            [
+                {
+                    "pid": pid_idx,
+                    "text": u,
+                    "bottom2box": round(ssr.bottom2box(pmf), 4),
+                    "is_negative": ssr.bottom2box(pmf) > ssr.top2box(pmf),
+                }
+                for pid_idx, (u, pmf) in enumerate(zip(utterances, pmfs))
+            ],
+            key=lambda q: (-q["bottom2box"], q["pid"]),
+        )
+        per_variant.append({"variant_id": vid, **summary, "top2box_ci": ci, "quotes": quotes})
 
     summaries = {e["variant_id"]: e for e in per_variant}
     ranking = stats.rank(summaries)
+    vids = list(project["pmfs"].keys())
+    pairwise_ci = {}
+    for i, va in enumerate(vids):
+        for vb in vids[i + 1:]:
+            pairwise_ci[f"{va}:{vb}"] = stats.paired_top2box_diff_ci(
+                project["pmfs"][va], project["pmfs"][vb]
+            )
+    margin_ci = None
+    if len(ranking) > 1:
+        w_id, s_id = ranking[0]["variant_id"], ranking[1]["variant_id"]
+        margin_ci = stats.paired_top2box_diff_ci(project["pmfs"][w_id], project["pmfs"][s_id])
     result = {
         "ranking": ranking,
         "per_variant": per_variant,
         "margin": stats.margin(ranking[0]["top2box"],
                                ranking[1]["top2box"]) if len(ranking) > 1 else None,
-        "panels_validated": False,  # anchors.VALIDATED 未實測前一律 False
+        "margin_ci": margin_ci,
+        "pairwise_ci": pairwise_ci,
+        "panels_validated": VALIDATED,  # anchors_v2.VALIDATED 未實測前一律 False
     }
     return result
 
@@ -77,13 +127,16 @@ def report(result: dict):
 
 
 def compare(result: dict, a: str, b: str):
-    """head-to-head：回 A 勝/B 勝/難分，含人話票數。"""
+    """head-to-head：回 A 勝/B 勝/難分，優先採成對信賴區間判斷，含人話票數。"""
     by_id = {e["variant_id"]: e for e in result["per_variant"]}
     if a not in by_id or b not in by_id:
         raise KeyError("variant_id 不存在")
     ta, tb = by_id[a]["top2box"], by_id[b]["top2box"]
     diff = ta - tb
-    if abs(diff) < 0.05:
+    pw = result.get("pairwise_ci") or {}
+    ci = pw.get(f"{a}:{b}") or pw.get(f"{b}:{a}")
+    too_close = (not ci["significant"] or abs(diff) < 0.02) if ci else (abs(diff) < 0.05)
+    if too_close:
         return {"verdict": "難分", "detail": f"{report_mod.human_votes(ta)} vs {report_mod.human_votes(tb)}，差距太小別急著下廣告"}
-    win, lose = (a, b) if diff > 0 else (b, a)
+    win = a if diff > 0 else b
     return {"verdict": f"第 {win} 條勝", "detail": f"{report_mod.human_votes(max(ta, tb))} vs {report_mod.human_votes(min(ta, tb))}"}

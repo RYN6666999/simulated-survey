@@ -3,3 +3,4 @@ fastapi
 uvicorn
 mcp>=2.0
 openai
+curl_cffi>=0.10

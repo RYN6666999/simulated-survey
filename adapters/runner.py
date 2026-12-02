@@ -10,12 +10,27 @@ from concurrent.futures import ThreadPoolExecutor
 
 from panel_core import panel as P
 from . import store
+from .report import build_report
+
+
+def _load_dotenv():
+    env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+    if not os.path.exists(env_path):
+        return
+    with open(env_path, encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            os.environ[k.strip()] = v.strip().strip('"').strip("'")
 
 
 def ensure_llm_fn(llm_fn=None):
     """沒注入就找 OpenAI 相容環境變數；都沒有 → 明確失敗，不假裝。"""
     if llm_fn is not None:
         return llm_fn
+    _load_dotenv()
     base = os.environ.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_API_BASE")
     key = os.environ.get("OPENAI_API_KEY")
     model = os.environ.get("PANEL_LLM_MODEL", "gpt-4o-mini")
@@ -30,13 +45,32 @@ def ensure_llm_fn(llm_fn=None):
         raise RuntimeError("pip install openai") from e
     client = OpenAI(base_url=base, api_key=key)
 
+    fallback_model = os.environ.get("PANEL_FALLBACK_MODEL", "").strip()
+
     def call(prompt: str) -> str:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=1.0, max_tokens=60,
-        )
-        return resp.choices[0].message.content.strip()
+        import random, time
+        last_err = None
+        for attempt in range(6):
+            is_rate_limit = False
+            use_model = fallback_model if (fallback_model and attempt >= 3) else model
+            try:
+                resp = client.chat.completions.create(
+                    model=use_model,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=1.0, max_tokens=1024,
+                )
+                text = (resp.choices[0].message.content or "").strip()
+                if text:
+                    return text
+            except Exception as e:
+                last_err = e
+                is_rate_limit = "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)
+            if is_rate_limit:
+                wait_s = min(65.0, 15.0 * (attempt + 1) + random.uniform(1.0, 4.0))
+            else:
+                wait_s = min(20.0, (2 ** attempt) + random.uniform(0.2, 1.2))
+            time.sleep(wait_s)
+        raise RuntimeError(f"LLM 連續 6 次呼叫失敗: {last_err}")
 
     return call
 
@@ -74,9 +108,23 @@ def score(project: dict, embed_fn) -> dict:
 
 
 def full_report(project_id: str, embed_fn, llm_fn=None, mode: str = "prompts") -> dict:
-    from .report import build_report
     project = store.load(project_id)
     if mode == "auto":
         run_auto(project, llm_fn)
     result = score(project, embed_fn)
     return build_report(project_id, project, result)
+
+
+def run_followups(project: dict, result: dict, variant_id: str, llm_fn=None, limit: int = 5) -> list[dict]:
+    """對指定文案的負評代表受訪者進行 1 輪質性追問（預設僅 5 次呼叫）。"""
+    prompts = P.build_followup_prompts(project, result, variant_id, limit=limit)
+    llm = ensure_llm_fn(llm_fn)
+    out = []
+    for item in prompts:
+        reply = llm(item["prompt"])
+        out.append({
+            "pid": item["pid"],
+            "original_quote": item["original_quote"],
+            "suggestion": reply,
+        })
+    return out

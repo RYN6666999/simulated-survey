@@ -16,12 +16,13 @@ panel_core/          # 純邏輯，不碰網路、不載模型
 └── panel.py         # create / build_prompts / ingest / score / compare
 
 adapters/            # 只做 IO，計分一律呼叫 panel_core
-├── embedding.py     # paraphrase-multilingual-mpnet-base-v2（定案）
+├── embedding.py     # paraphrase-multilingual-MiniLM-L12-v2（定案）
 ├── runner.py        # create→prompts→(LLM)→ingest→score 流程
 ├── store.py         # 專案 JSON 存取
 ├── report.py        # 報告組裝
-├── cli.py           # panel create/run/score/report/compare
+├── cli.py           # panel fetch/create/run/score/report/compare/followup
 ├── api.py           # FastAPI /api/*（HTML 前端走這裡）
+├── social_fetch.py  # Threads / YouTube 單篇真實留言擷取（正常瀏覽量，零計分）
 └── mcp_server.py    # MCP 5 工具（stdio 先行，2.x MCPServer）
 ```
 
@@ -46,7 +47,9 @@ adapters/            # 只做 IO，計分一律呼叫 panel_core
 pip install -r requirements.txt
 python -m tests.test_d_batch
 python -m tests.test_e_batch
-python adapters/cli.py create --topic "健身課" --audience "台北市上班族" --file hooks.txt
+python adapters/cli.py fetch "https://www.threads.com/@raymond0917/post/DXenwoQkQwK" --limit 15 --out refs.json
+python adapters/cli.py create --topic "健身課" --audience "台北市上班族" --file hooks.txt --context "品牌背景小卡"
 python adapters/cli.py run <project_id> --mode prompts   # 不燒 token
 python adapters/cli.py report <project_id>
+python adapters/cli.py followup <project_id> --variant B --limit 5
 ```
