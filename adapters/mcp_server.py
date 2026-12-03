@@ -42,7 +42,7 @@ def panel_run(project_id: str, mode: str = "prompts") -> str:
 def panel_score(project_id: str) -> str:
     """台詞 → 錨定句 → PMF → 排名。需先 panel_run mode=auto 或 ingest。"""
     project = store.load_or_404(project_id)
-    if not project["utterances"]:
+    if not project.get("utterances"):
         raise ValueError("沒有台詞：先 panel_run mode=auto")
     from adapters.embedding import get_embed_fn
     result = P.score(project, get_embed_fn())
@@ -54,7 +54,7 @@ def panel_score(project_id: str) -> str:
 def panel_report(project_id: str) -> str:
     """憲法報告：贏家＋人話票數＋殺傷台詞；藥方永遠標「假設，未經面板驗證」。"""
     project = store.load_or_404(project_id)
-    if not project["utterances"]:
+    if not project.get("utterances"):
         raise ValueError("沒有台詞：先 panel_run mode=auto")
     from adapters.embedding import get_embed_fn
     result = P.score(project, get_embed_fn())
@@ -67,6 +67,8 @@ def panel_report(project_id: str) -> str:
 def panel_compare(project_id: str, a: str, b: str) -> str:
     """兩條 head-to-head，回誰勝＋人話票數。"""
     project = store.load_or_404(project_id)
+    if not project.get("utterances"):
+        raise ValueError("沒有台詞：先 panel_run mode=auto")
     from adapters.embedding import get_embed_fn
     result = P.score(project, get_embed_fn())
     return json.dumps(P.compare(result, a, b), ensure_ascii=False)

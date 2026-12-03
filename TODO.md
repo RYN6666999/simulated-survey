@@ -44,6 +44,8 @@
 - [x] **M3：MCP stdio 過 Inspector / 真實協定實測**（已透過 MCP `stdio_client` 端到端實測 5 工具：`panel_create`、`panel_run`、`panel_report`、`panel_compare` 全數通過）
 - [x] **M4：真 LLM 100 人版端到端實測**（已完成：`9d1db7fa`，`gpt-oss-120b` + `MiniLM-L12-v2` 跑完 100 人 × 3 條文案 + 5 人負評追問，Top2Box 落於 `0.41–0.46`，`anchors_v2.VALIDATED` 已設為 `True`）
 - [x] **M5：HTML 前端接 `/api/*`**（已完成：`adapters/static/index.html` + `adapters/api.py` `/` 與 `/api/panel/{pid}/run`、`/api/panel/{pid}/followup`、`/api/fetch`，嚴格遵守文案憲法 7 條）
+- [x] **多面向 Profile 擴展（`offer` / `reels_hook` / `workflow_funnel`）**：已完成 `panel_core/profiles.py`、`profile_reels.py`、`profile_workflow.py`、`funnel.py`（含 Early Drop-off 與歷史嚴格隔離），CLI / API / 前端選單已接線，7 項回歸與不變量對抗測試全數通過（`reels_hook` 與 `workflow_funnel` 之 `validated` 旗標維持 `False` 待真實資料校準）
 
 ### 2. 外部校準驗證（`docs/TESTPLAN.md`）
-- [ ] **真實投放成效校準**：以舊行銷投放資料對比面板相對排名，目標 Spearman $\rho \ge 0.5$
+- [ ] **真實投放成效校準（`offer`）**：以舊行銷投放資料對比面板相對排名，目標 Spearman $\rho \ge 0.5$
+- [ ] **真實 Reels 留存與 SOP 漏斗實測校準（`reels_hook` / `workflow_funnel`）**：以真實短影音 3 秒留存率與實際 SOP 流程測試通過後，再將對應面向 `validated` 設為 `True`

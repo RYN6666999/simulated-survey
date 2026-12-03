@@ -5,12 +5,24 @@ create / build_prompts(panel_run mode="prompts") / ingest / score / report / com
 """
 
 from . import elicit, report as report_mod, ssr, stats
-from .anchors_v2 import VALIDATED, all_anchor_texts
 from .personas import build_panel
+from .profiles import get_profile
 
 
-def create(topic: str, audience: str, variants: list, panel_size: int = 100, context: str = ""):
+def create(
+    topic: str,
+    audience: str,
+    variants: list,
+    panel_size: int = 100,
+    context: str = "",
+    profile: str = "offer",
+):
     """variants: 2–3 條鉤子文案，id 取 'A','B','C'…"""
+    prof = get_profile(profile)
+    if prof.mode != "single":
+        raise ValueError(f"profile {profile!r} 的 mode 為 {prof.mode!r}，請改用 funnel.create_funnel")
+    if isinstance(panel_size, bool) or not isinstance(panel_size, int) or panel_size < 1:
+        raise ValueError(f"panel_size 必須為正整數，收到 {panel_size!r}")
     if not (1 < len(variants) <= 3):
         raise ValueError("帶 2–3 條文案來；只有 1 條請先寫出對照版")
     letters = "ABCDEFGHIJ"
@@ -18,6 +30,7 @@ def create(topic: str, audience: str, variants: list, panel_size: int = 100, con
         "topic": topic,
         "audience": audience,
         "context": context,
+        "profile": profile,
         "variants": {letters[i]: v for i, v in enumerate(variants)},
         "panel": build_panel(topic, audience, panel_size),
         "utterances": {},  # variant_id -> [str] 對齊 panel 順序
@@ -28,13 +41,16 @@ def create(topic: str, audience: str, variants: list, panel_size: int = 100, con
 def build_prompts(project: dict):
     """mode="prompts"：產出所有 prompt，由 adapter 去 LLM 執行。預設不燒 token。"""
     ctx = project.get("context", "")
+    prof_name = project.get("profile", "offer")
     out = []
     for vid, copy_text in project["variants"].items():
         for persona in project["panel"]:
             out.append({
                 "variant_id": vid,
                 "pid": persona["pid"],
-                "prompt": elicit.build_prompt(persona, copy_text, context=ctx),
+                "prompt": elicit.build_prompt(
+                    persona, copy_text, context=ctx, profile=prof_name
+                ),
             })
     return out
 
@@ -49,13 +65,20 @@ def build_followup_prompts(project: dict, result: dict, variant_id: str, limit: 
     picks = (neg or quotes)[:limit]
     copy_text = project["variants"][variant_id]
     ctx = project.get("context", "")
+    prof_name = project.get("profile", "offer")
     panel_by_pid = {p["pid"]: p for p in project["panel"]}
     return [
         {
             "variant_id": variant_id,
             "pid": q["pid"],
             "original_quote": q["text"],
-            "prompt": elicit.build_followup_prompt(panel_by_pid[q["pid"]], copy_text, q["text"], context=ctx),
+            "prompt": elicit.build_followup_prompt(
+                panel_by_pid[q["pid"]],
+                copy_text,
+                q["text"],
+                context=ctx,
+                profile=prof_name,
+            ),
         }
         for q in picks
         if q["pid"] in panel_by_pid
@@ -64,6 +87,8 @@ def build_followup_prompts(project: dict, result: dict, variant_id: str, limit: 
 
 def ingest(project: dict, variant_id: str, utterances: list):
     """adapter 餵回每個人的台詞（順序 = panel 順序）。"""
+    if variant_id not in project["variants"]:
+        raise KeyError(f"variant_id {variant_id!r} 不存在")
     if len(utterances) != len(project["panel"]):
         raise ValueError(f"需要 {len(project['panel'])} 條台詞，收到 {len(utterances)}")
     project["utterances"][variant_id] = utterances
@@ -74,7 +99,10 @@ def score(project: dict, embed_fn) -> dict:
 
     流向嚴格是「台詞 → 比錨定句 → PMF」，與原型反向的錯在此根除。
     """
-    anchors = [(g, s, t) for g, s, t in all_anchor_texts()]
+    if not project.get("utterances"):
+        raise ValueError("尚未收集任何台詞，無法計分")
+    prof = get_profile(project.get("profile", "offer"))
+    anchors = [(g, s, t) for g, s, t in prof.anchors()]
     anchor_vecs = [(g, s, t, embed_fn(t)) for g, s, t in anchors]
 
     per_variant = []
@@ -117,7 +145,7 @@ def score(project: dict, embed_fn) -> dict:
                                ranking[1]["top2box"]) if len(ranking) > 1 else None,
         "margin_ci": margin_ci,
         "pairwise_ci": pairwise_ci,
-        "panels_validated": VALIDATED,  # anchors_v2.VALIDATED 未實測前一律 False
+        "panels_validated": prof.validated,
     }
     return result
 

@@ -10,8 +10,6 @@
 
 import math
 
-from .anchors_v2 import all_anchor_texts
-
 PROMPT_TEMPLATE = (
     "你是{age}歲、住{region}的{gender}性{name}，職業是{job}（屬於「{audience}」族群），個性{trait}。"
     "你平常{trait_block}。\n\n"
@@ -39,7 +37,19 @@ def _length_hint(verbosity: float) -> str:
     return "用你自己的話講一句口語反應（約 15–30 字），"
 
 
-def build_prompt(persona: dict, copy_text: str, context: str = "") -> str:
+def build_prompt(
+    persona: dict,
+    copy_text: str,
+    context: str = "",
+    profile: str = "offer",
+    **kwargs,
+) -> str:
+    if profile != "offer":
+        from .profiles import get_profile
+
+        return get_profile(profile).build_prompt(
+            persona, copy_text, context=context, **kwargs
+        )
     ctx_block = f"你已知的背景資訊：{context.strip()}\n" if context and context.strip() else ""
     return (
         f"你是{persona['age']}歲、住{persona['region']}的{persona['gender']}性{persona['name']}，"
@@ -52,8 +62,21 @@ def build_prompt(persona: dict, copy_text: str, context: str = "") -> str:
     )
 
 
-def build_followup_prompt(persona: dict, copy_text: str, utterance: str, context: str = "") -> str:
+def build_followup_prompt(
+    persona: dict,
+    copy_text: str,
+    utterance: str,
+    context: str = "",
+    profile: str = "offer",
+    **kwargs,
+) -> str:
     """對負評受訪者進行單輪質性追問：問清楚缺什麼證明或改哪句才願意點。"""
+    if profile != "offer":
+        from .profiles import get_profile
+
+        return get_profile(profile).build_followup_prompt(
+            persona, copy_text, utterance, context=context, **kwargs
+        )
     ctx_block = f"（已知背景：{context.strip()}）\n" if context and context.strip() else ""
     return (
         f"你是剛剛滑手機的{persona['age']}歲{persona['job']}{persona['name']}（個性{persona['trait']}）。\n"

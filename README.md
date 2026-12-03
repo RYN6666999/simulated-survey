@@ -86,7 +86,11 @@
 panel_core/          # 純邏輯，不碰網路、不載模型
 ├── rng.py           # seed 吃完整內容雜湊（不可用長度）
 ├── personas.py      # 100 人檔，決定論生成（支援 audience / topic 條件化）
-├── anchors_v2.py    # 中文錨定句 60 句長口語（極端句測試 10/10 過關）
+├── profiles.py      # 多面向 Profile 註冊表（offer / reels_hook / workflow_funnel）
+├── anchors_v2.py    # offer 預設面向中文錨定句 60 句長口語（極端句測試 10/10 過關）
+├── profile_reels.py # reels_hook 短影音前 3 秒留存 30 句錨定句與提問模板
+├── profile_workflow.py # workflow_funnel 人因工作程序 30 句錨定句與分步模板
+├── funnel.py        # 輕量漏斗步進、歷史隔離與 Early Drop-off 流失統計
 ├── elicit.py        # 台詞 → 錨定句比對 → PMF（先寫話再比，方向不可反）
 ├── ssr.py           # PMF 聚合（絕不整數化）
 ├── stats.py         # 排名只認 Top2Box + 成對 bootstrap CI
@@ -95,12 +99,12 @@ panel_core/          # 純邏輯，不碰網路、不載模型
 
 adapters/            # 只做 IO，計分一律呼叫 panel_core
 ├── embedding.py     # paraphrase-multilingual-MiniLM-L12-v2（定案）
-├── runner.py        # create→prompts→(LLM)→ingest→score 流程（含退避重試）
+├── runner.py        # create→prompts→(LLM)→ingest→score 流程（含漏斗與退避重試）
 ├── store.py         # 專案 JSON 存取
 ├── report.py        # 報告組裝
-├── cli.py           # panel fetch/create/run/score/report/compare/followup
-├── api.py           # FastAPI /api/* 與網頁前端入口
-├── static/          # HTML 前端介面（index.html）
+├── cli.py           # panel fetch/create/run/score/report/compare/followup（支援 --profile）
+├── api.py           # FastAPI /api/*（含 /api/profiles）與網頁前端入口
+├── static/          # HTML 前端介面（index.html，支援面向切換）
 ├── social_fetch.py  # Threads / YouTube 單篇真實留言擷取（零計分）
 └── mcp_server.py    # MCP 5 工具（stdio 模式）
 ```
@@ -126,8 +130,9 @@ adapters/            # 只做 IO，計分一律呼叫 panel_core
 - ✅ **MCP 實測**：`stdio` 模式 5 工具端到端測試通過
 - ✅ **錨定句第三輪**：極端句 10/10、LLM 風格長台詞 4/4
 - ✅ **M4 真 LLM 100 人全流程**：已完成端到端實測（`anchors_v2.VALIDATED = True`）
-- ✅ **M5 網頁前端**：`adapters/static/index.html` 已串接 `/api/*`
-- ⏳ **最終外部校準**：拿真實歷史投放成效對比面板排名，目標 Spearman $\rho \ge 0.5$
+- ✅ **M5 網頁前端**：`adapters/static/index.html` 已串接 `/api/*`（含 `/api/profiles` 多面向切換）
+- ✅ **多面向 Profile 擴展（`reels_hook` / `workflow_funnel`）**：通過單調性、漏斗歷史隔離、Early Drop-off 與不變量對抗模擬 7 項全綠測試（新面向 `validated=False` 待真實資料校準）
+- ⏳ **最終外部校準**：拿真實歷史投放成效／短影音留存／SOP 實測對比面板排名，目標 Spearman $\rho \ge 0.5$
 
 ---
 

@@ -19,6 +19,8 @@ def human_votes(top2box: float) -> str:
 def render(result: dict) -> dict:
     """score() 的輸出 → 使用者看的報告（純展示層轉換，不做計分）。"""
     ranking = result["ranking"]
+    if not ranking:
+        raise ValueError("尚未有評分結果，無法產出報告")
     winner = ranking[0]
     second = ranking[1] if len(ranking) > 1 else None
 

@@ -42,7 +42,7 @@
     }
     label { display: block; font-weight: 600; font-size: 0.9rem; margin: 14px 0 6px; }
     label:first-child { margin-top: 0; }
-    input[type="text"], textarea {
+    input[type="text"], textarea, select {
       width: 100%;
       padding: 10px 12px;
       border: 1px solid var(--border);
@@ -52,6 +52,22 @@
       background: #fcfcfa;
     }
     textarea { min-height: 68px; resize: vertical; }
+    .profile-hint {
+      margin-top: 8px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--warn-bg);
+      border: 1px solid #e8c784;
+      color: #7a5200;
+      font-size: 0.86rem;
+      display: none;
+    }
+    .funnel-step-list {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      font-size: 0.9rem;
+    }
+    .funnel-step-list li { margin-bottom: 4px; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     @media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
     button {
@@ -130,7 +146,13 @@
     </details>
 
     <div class="card">
-      <div class="row">
+      <label for="profile">測試面向</label>
+      <select id="profile">
+        <option value="offer" selected>商業提案／廣告文案</option>
+      </select>
+      <div id="profileHint" class="profile-hint">此面向尚未經過真實投放校準，結果僅供相對參考。</div>
+
+      <div class="row" style="margin-top: 14px;">
         <div>
           <label for="topic">產品或主題</label>
           <input id="topic" type="text" value="一堂教你怎麼養成自己專屬 AI 助理（MUSE Bot）的實戰課" />
@@ -144,13 +166,13 @@
       <label for="context">品牌／產品背景小卡（選填，避免受眾誤認成陌生詐騙）</label>
       <input id="context" type="text" placeholder="例如：台灣工程師實戰課，附 30 秒操作畫面與範本庫，7 天內可退費" />
 
-      <label for="varA">文案 A</label>
+      <label id="labelVarA" for="varA">文案 A</label>
       <textarea id="varA" placeholder="輸入第一條想測的文案鉤子..."></textarea>
 
-      <label for="varB">文案 B</label>
+      <label id="labelVarB" for="varB">文案 B</label>
       <textarea id="varB" placeholder="輸入第二條想測的文案鉤子..."></textarea>
 
-      <label for="varC">文案 C（選填）</label>
+      <label id="labelVarC" for="varC">文案 C（選填）</label>
       <textarea id="varC" placeholder="可留空，或輸入第三條對照文案..."></textarea>
 
       <button id="runBtn" type="button">開始 100 人模擬市調</button>
@@ -158,6 +180,7 @@
     </div>
 
     <div id="reportCard" class="card" style="display:none;">
+      <div id="reportNotice" class="profile-hint" style="margin-top:0; margin-bottom:14px;">此面向尚未經過真實投放校準，結果僅供相對參考。</div>
       <div class="winner-box">
         <h2 id="headlineMain"></h2>
         <div id="headlineSub"></div>
@@ -177,8 +200,59 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     let currentPid = null;
     let loserVid = null;
+    let profileMap = {
+      offer: { name: "offer", label: "商業提案／廣告文案", mode: "single", validated: true }
+    };
+
+    function updateProfileUI() {
+      const sel = $("profile").value;
+      const prof = profileMap[sel] || { mode: "single", validated: true };
+      $("profileHint").style.display = prof.validated === false ? "block" : "none";
+      if (prof.mode === "funnel") {
+        $("labelVarA").textContent = "流程方案 A（請用換行或 -> 分隔 2–6 個步驟）";
+        $("labelVarB").textContent = "流程方案 B（選填，用於與方案 A 對照）";
+        $("labelVarC").textContent = "流程方案 C（選填）";
+        $("varA").placeholder = "例如：\n點開活動頁看說明\n填寫 3 欄預約資料\n送出並收到確認信";
+        $("varB").placeholder = "輸入第二組流程步驟（2–6 步，用換行或 -> 分隔）...";
+        $("varC").placeholder = "可留空，或輸入第三組流程方案...";
+      } else {
+        $("labelVarA").textContent = "文案 A";
+        $("labelVarB").textContent = "文案 B";
+        $("labelVarC").textContent = "文案 C（選填）";
+        $("varA").placeholder = "輸入第一條想測的文案鉤子...";
+        $("varB").placeholder = "輸入第二條想測的文案鉤子...";
+        $("varC").placeholder = "可留空，或輸入第三條對照文案...";
+      }
+    }
+
+    async function loadProfiles() {
+      try {
+        const res = await fetch("/api/profiles");
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = data.profiles || [];
+        if (!list.length) return;
+        profileMap = {};
+        $("profile").innerHTML = "";
+        for (const p of list) {
+          profileMap[p.name] = p;
+          const opt = document.createElement("option");
+          opt.value = p.name;
+          opt.textContent = p.validated ? p.label : `${p.label}（未校準，僅供相對參考）`;
+          if (p.name === "offer") opt.selected = true;
+          $("profile").appendChild(opt);
+        }
+        updateProfileUI();
+      } catch (_) {
+        updateProfileUI();
+      }
+    }
+
+    $("profile").addEventListener("change", updateProfileUI);
+    loadProfiles();
 
     $("fetchBtn").onclick = async () => {
       const url = $("socialUrl").value.trim();
@@ -194,7 +268,7 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "擷取失敗");
         $("fetchResult").innerHTML = data.items
-          .map((it) => `<div>• <b>${it.author}</b>（${it.likes} 讚）：${it.text.slice(0, 90)}</div>`)
+          .map((it) => `<div>• <b>${esc(it.author)}</b>（${esc(it.likes)} 讚）：${esc((it.text || "").slice(0, 90))}</div>`)
           .join("");
       } catch (e) {
         $("fetchResult").textContent = "失敗：" + e.message;
@@ -203,10 +277,42 @@
       }
     };
 
+    function renderFunnelReport(rep) {
+      const variants = rep.variants || {};
+      const blocks = Object.values(variants).map((v) => {
+        const stepsHtml = (v.steps || []).map((s) => {
+          const remain = s.active_count !== null && s.active_count !== undefined ? `${s.active_count}/${rep.panel_size} 人留下` : "未進行";
+          const drop = s.dropped_count ? `，這步走掉 ${s.dropped_count} 人` : "";
+          return `<li>第 ${s.step} 步「${esc(s.step_text)}」：${remain}${drop}</li>`;
+        }).join("");
+        const quotesHtml = (v.killer_quotes || []).map((kq) => `
+          <div style="margin-top:8px;">
+            <div class="muted">第 ${kq.step} 步「${esc(kq.step_text)}」卡關原話：</div>
+            <ul>${(kq.quotes || []).map((q) => `<li>「${esc(q)}」</li>`).join("")}</ul>
+          </div>
+        `).join("");
+        return `
+          <div class="quote-group">
+            <h3>第 ${esc(v.variant_id)} 方案（全程走完 ${v.completed_count}/${rep.panel_size} 人）</h3>
+            <ul class="funnel-step-list">${stepsHtml}</ul>
+            ${quotesHtml}
+          </div>
+        `;
+      }).join("");
+      $("killerBox").innerHTML = blocks;
+      $("followupBtn").style.display = "none";
+      loserVid = null;
+    }
+
     $("runBtn").onclick = async () => {
+      const selectedProfile = $("profile").value || "offer";
+      const prof = profileMap[selectedProfile] || { mode: "single" };
       const variants = [$("varA").value.trim(), $("varB").value.trim(), $("varC").value.trim()].filter(Boolean);
-      if (variants.length < 2) {
-        $("status").textContent = "請至少輸入 2 條文案再比較。";
+      const minCount = prof.mode === "funnel" ? 1 : 2;
+      if (variants.length < minCount) {
+        $("status").textContent = prof.mode === "funnel"
+          ? "請至少輸入 1 組流程方案（每組 2–6 個步驟）。"
+          : "請至少輸入 2 條文案再比較。";
         return;
       }
       $("runBtn").disabled = true;
@@ -221,6 +327,7 @@
             topic: $("topic").value.trim(),
             audience: $("audience").value.trim(),
             context: $("context").value.trim(),
+            profile: selectedProfile,
             variants,
           }),
         });
@@ -228,23 +335,29 @@
         if (!cRes.ok) throw new Error(cData.detail || "建立失敗");
         currentPid = cData.project_id;
 
-        $("status").textContent = "100 位受眾正在看文案並寫下第一直覺反應（約需數分鐘）...";
+        $("status").textContent = "100 位受眾正在看內容並寫下第一直覺反應（約需數分鐘）...";
         const rRes = await fetch(`/api/panel/${currentPid}/run`, { method: "POST" });
         const rep = await rRes.json();
         if (!rRes.ok) throw new Error(rep.detail || "執行失敗");
 
-        $("headlineMain").textContent = rep.headline[0] || "";
-        $("headlineSub").textContent = rep.headline.slice(1).join(" ");
-        const kqs = rep.killer_quotes || [];
-        loserVid = kqs.length ? kqs[kqs.length - 1].variant_id : null;
-        $("killerBox").innerHTML = kqs.map((g) => `
-          <div class="quote-group">
-            <h3>${g.verdict}</h3>
-            <ul>${(g.quotes || []).map((q) => `<li>「${q}」</li>`).join("")}</ul>
-          </div>
-        `).join("");
+        $("reportNotice").style.display = rep.panels_validated === false ? "block" : "none";
+        $("headlineMain").textContent = (rep.headline && rep.headline[0]) || "";
+        $("headlineSub").textContent = rep.headline ? rep.headline.slice(1).join(" ") : "";
 
-        $("followupBtn").style.display = loserVid ? "block" : "none";
+        if (rep.mode === "funnel") {
+          renderFunnelReport(rep);
+        } else {
+          const kqs = rep.killer_quotes || [];
+          loserVid = kqs.length ? kqs[kqs.length - 1].variant_id : null;
+          $("killerBox").innerHTML = kqs.map((g) => `
+            <div class="quote-group">
+              <h3>${esc(g.verdict)}</h3>
+              <ul>${(g.quotes || []).map((q) => `<li>「${esc(q)}」</li>`).join("")}</ul>
+            </div>
+          `).join("");
+          $("followupBtn").style.display = loserVid ? "block" : "none";
+        }
+
         $("reportCard").style.display = "block";
         $("status").textContent = "完成！";
       } catch (e) {
@@ -266,8 +379,8 @@
         if (!res.ok) throw new Error(items.detail || "追問失敗");
         $("followupBox").innerHTML = items.map((it) => `
           <div class="followup-item">
-            <div class="muted">原本說：「${it.original_quote}」</div>
-            <div><b>改法建議：</b>${it.suggestion}</div>
+            <div class="muted">原本說：「${esc(it.original_quote)}」</div>
+            <div><b>改法建議：</b>${esc(it.suggestion)}</div>
           </div>
         `).join("");
       } catch (e) {

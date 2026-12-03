@@ -8,9 +8,14 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 
-from panel_core import panel as P
+from panel_core import funnel as F, panel as P
 from . import store
 from .report import build_report
+
+
+def is_funnel_project(project: dict) -> bool:
+    """判斷專案是否為漏斗模式（單一判斷口徑，避免多處重複檢查）。"""
+    return project.get("mode") == "funnel" or project.get("profile") == "workflow_funnel"
 
 
 def _load_dotenv():
@@ -77,13 +82,88 @@ def ensure_llm_fn(llm_fn=None):
 
 def run_prompts(project: dict):
     """mode="prompts"：只產 prompt 檔，不燒 token。"""
+    if is_funnel_project(project):
+        return run_funnel_prompts(project)
     items = P.build_prompts(project)
     return [{"variant_id": it["variant_id"], "pid": it["pid"], "prompt": it["prompt"]} for it in items]
 
 
-def run_auto(project: dict, llm_fn=None, workers: int = 8, progress=None):
+def run_funnel_prompts(project: dict, step_idx: int | None = None) -> list[dict]:
+    """漏斗模式 prompts 輸出：依方案產出指定或下一未評分步驟的待測提示詞。"""
+    out: list[dict] = []
+    step_results = project.get("step_results") or {}
+    for vid, steps in (project.get("variants") or {}).items():
+        if step_idx is None:
+            v_res = step_results.get(vid, {})
+            target_idx = next((i for i in range(len(steps)) if str(i) not in v_res), None)
+            if target_idx is None:
+                continue
+        else:
+            if not (0 <= step_idx < len(steps)):
+                continue
+            target_idx = step_idx
+        for it in F.build_step_prompts(project, vid, target_idx):
+            out.append({
+                "variant_id": it["variant_id"],
+                "pid": it["pid"],
+                "step_idx": it["step_idx"],
+                "step": it["step"],
+                "step_text": it["step_text"],
+                "prompt": it["prompt"],
+            })
+    return out
+
+
+def run_funnel_auto(
+    project: dict,
+    embed_fn,
+    llm_fn=None,
+    workers: int = 8,
+    progress=None,
+    drop_threshold: float = 0.5,
+) -> dict:
+    """漏斗模式 auto：逐關呼叫 LLM、交由 funnel.ingest_and_score_step 計分並跳過已 dropped 受訪者。"""
+    llm = ensure_llm_fn(llm_fn)
+    step_results = project.setdefault("step_results", {})
+
+    for vid, steps in (project.get("variants") or {}).items():
+        v_res = step_results.setdefault(vid, {})
+        for step_idx in range(len(steps)):
+            if str(step_idx) in v_res:
+                continue
+            items = F.build_step_prompts(project, vid, step_idx)
+            utterances_by_pid: dict[int, str] = {}
+            if items:
+                def one(it):
+                    return it["pid"], llm(it["prompt"])
+
+                with ThreadPoolExecutor(max_workers=workers) as ex:
+                    for idx, (pid, text) in enumerate(ex.map(one, items), 1):
+                        utterances_by_pid[pid] = text
+                        if progress:
+                            progress(idx, len(items))
+
+            F.ingest_and_score_step(
+                project,
+                vid,
+                step_idx,
+                utterances_by_pid,
+                embed_fn,
+                drop_threshold=drop_threshold,
+            )
+
+    return F.summarize_funnel(project)
+
+
+def run_auto(project: dict, llm_fn=None, workers: int = 8, progress=None, embed_fn=None):
     """mode="auto"：實際呼叫 LLM 收台詞 → ingest。"""
     llm = ensure_llm_fn(llm_fn)
+    if is_funnel_project(project):
+        if embed_fn is None:
+            from .embedding import get_embed_fn
+            embed_fn = get_embed_fn()
+        return run_funnel_auto(project, embed_fn, llm_fn=llm, workers=workers, progress=progress)
+
     items = P.build_prompts(project)
     done = 0
     def one(it):
@@ -104,11 +184,17 @@ def run_auto(project: dict, llm_fn=None, workers: int = 8, progress=None):
 
 
 def score(project: dict, embed_fn) -> dict:
+    if is_funnel_project(project):
+        return F.summarize_funnel(project)
     return P.score(project, embed_fn)
 
 
 def full_report(project_id: str, embed_fn, llm_fn=None, mode: str = "prompts") -> dict:
     project = store.load(project_id)
+    if is_funnel_project(project):
+        if mode == "auto":
+            run_funnel_auto(project, embed_fn, llm_fn=llm_fn)
+        return F.summarize_funnel(project)
     if mode == "auto":
         run_auto(project, llm_fn)
     result = score(project, embed_fn)
